@@ -97,14 +97,6 @@ function donationOverlay(amount) {
   </style>
   <svg id="obs-banner" viewBox="0 0 720 405" role="img" aria-label="${title}">
     <image href="assets/totals/donation.png" width="720" height="405" preserveAspectRatio="none"/>
-    ${type==='donate' ? '' : `<defs>
-      <linearGradient id="obs-red" x2="0" y2="1"><stop stop-color="#ae1013"/><stop offset="1" stop-color="#530006"/></linearGradient>
-      <linearGradient id="obs-gold" x2="0" y2="1"><stop stop-color="#fff8ca"/><stop offset=".65" stop-color="#ffcf54"/><stop offset="1" stop-color="#e08616"/></linearGradient>
-    </defs>
-    <g><rect x="56" y="103" width="608" height="77" rx="25" fill="url(#obs-red)" stroke="url(#obs-gold)" stroke-width="3"/>
-      <rect x="61" y="108" width="598" height="67" rx="21" fill="none" stroke="#edb44d"/>
-      <text x="360" y="158" fill="url(#obs-gold)" style="font:800 43px Prompt,sans-serif">${title}</text>
-    </g>`}
     ${[263,315.5,368,443,495.5,548.5].map(x=>`<text x="${x}" y="293">-</text>`).join('')}
     <g visibility="hidden"><rect x="237" y="244" width="337" height="58" rx="8" fill="white" stroke="#77090a" stroke-width="3"/>
       <text x="405.5" y="291" style="font-size:48px"></text></g>
