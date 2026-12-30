@@ -801,6 +801,9 @@ async function route() {
   stopTotals();
   if(document.querySelector('#slip-preview, #admin-ticket-preview, #tax-editor, #admin-user-editor, #admin-password-editor, #admin-activity-editor'))closeModal();
   const version = ++routeVersion;
+  const [path, query] = location.hash.split('?');
+  document.documentElement.classList.toggle('obs-mode', path === '#obs');
+  if (path === '#obs') return donationOverlay(new URLSearchParams(query).get('amount'));
   app.innerHTML = '<p class="muted" role="status">กำลังโหลดข้อมูลล่าสุด…</p>';
   try { await Promise.all([loadSettings(), loadPosters()]); } catch (error) {
     if (version !== routeVersion) return;
