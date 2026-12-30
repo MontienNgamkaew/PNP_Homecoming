@@ -6,7 +6,7 @@ function stopTotals() {
 function totals() {
   const categories = [['donate','01','ทอดผ้าป่าเพื่อการศึกษา','♡'],['fund','02','กองทุนช่างกลโรงงาน','⚙'],['tables','03','จองโต๊ะจีน','◉'],['shirts','04','เสื้อที่ระลึก','✦']];
   app.innerHTML = `<section class="totals-board" id="totals-board" aria-label="ยอดร่วมงานอย่างไม่เป็นทางการ">
-    <div class="totals-toolbar"><a href="#home">← หน้าหลัก</a><button class="totals-screen" type="button">⛶ เต็มหน้าจอ</button></div>
+    <div class="totals-toolbar"><a href="#home">← หน้าหลัก</a><a href="#obs" target="_blank" rel="noopener">ป้ายผ้าป่า OBS</a><button class="totals-screen" type="button">⛶ เต็มหน้าจอ</button></div>
     <div class="totals-title"><img class="totals-event-logo" src="assets/totals/event-logo-cutout-v1.webp" alt="คืนสู่เหย้าศิษย์เก่า การอาชีพพนมไพร ครั้งที่ 2" width="480" height="270"><h1>ขอบคุณทุกน้ำใจ ที่ร่วมสร้างอนาคตให้น้อง ๆ</h1><p>คืนสู่เหย้า การอาชีพพนมไพร ครั้งที่ 2</p></div>
     <div class="totals-grand"><span>ยอดรวม</span><strong id="totals-grand-value">—</strong><span class="totals-unit">บาท</span><p class="totals-confirmed">ยืนยันแล้ว <b id="totals-confirmed-value">—</b> บาท</p></div>
     <div class="totals-categories">${categories.map(([key,n,title,icon])=>`<article class="totals-category totals-${key}"><div class="totals-category-top"><span>${n}</span><span aria-hidden="true">${icon}</span></div><h2>${title}</h2><div><strong id="totals-${key}-value">—</strong><small>บาท</small></div></article>`).join('')}</div>
@@ -50,4 +50,58 @@ function totals() {
   board.addEventListener('keydown',event=>{if(event.key==='Escape'){board.classList.remove('totals-expanded');screen.textContent='⛶ เต็มหน้าจอ';}});
   board.querySelector('.totals-refresh').addEventListener('click',refresh);
   refresh(); totalsTimer=setInterval(()=>{if(!document.hidden) refresh();},5000);
+}
+
+function donationOverlay(amount) {
+  app.innerHTML = `<style>
+    html.obs-mode, .obs-mode body {background:transparent!important;overflow:hidden}
+    .obs-mode body > :not(#app), .obs-mode body::before, .obs-mode body::after {display:none!important}
+    .obs-mode #app {position:fixed;inset:0;margin:0;padding:0;max-width:none;width:100%;height:100%;display:grid;place-items:center}
+    #obs-banner {width:100%;height:100%;font:bold 55px Arial,sans-serif;fill:#77090a;text-anchor:middle}
+  </style>
+  <svg id="obs-banner" viewBox="0 0 720 405" role="img" aria-label="ยอดผ้าป่าเพื่อการศึกษา">
+    <image href="assets/totals/donation.png" width="720" height="405" preserveAspectRatio="none"/>
+    ${[263,315.5,368,443,495.5,548.5].map(x=>`<text x="${x}" y="293">-</text>`).join('')}
+    <g visibility="hidden"><rect x="237" y="244" width="337" height="58" rx="8" fill="white" stroke="#77090a" stroke-width="3"/>
+      <text x="405.5" y="291" style="font-size:48px"></text></g>
+  </svg>`;
+  const banner = document.getElementById('obs-banner');
+  const digits = banner.querySelectorAll(':scope > text');
+  const wide = banner.querySelector('g');
+  function show(baht) {
+    const value = baht.toLocaleString('en-US');
+    banner.setAttribute('aria-label', 'ยอดผ้าป่า '+value+' บาท');
+    wide.setAttribute('visibility', baht > 999999 ? 'visible' : 'hidden');
+    if (baht > 999999) {
+      const label = wide.querySelector('text');
+      label.style.fontSize = Math.min(48, 535/value.length)+'px';
+      label.textContent = value;
+    } else {
+      const padded = String(baht).padStart(6);
+      digits.forEach((digit,i)=>digit.textContent=padded[i]);
+    }
+  }
+  if (amount !== null) {
+    if (/^[0-9]+$/.test(amount) && Number.isSafeInteger(Number(amount))) show(Number(amount));
+    return;
+  }
+  async function refresh() {
+    if (totalsController || !banner.isConnected) return;
+    const controller = totalsController = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(), 12000);
+    try {
+      const response = await fetch('/api/totals',{cache:'no-store',signal:controller.signal});
+      if (!response.ok) throw new Error('Totals unavailable');
+      const cents = (await response.json()).reported_by_type?.donate;
+      if (banner.isConnected && Number.isSafeInteger(cents) && cents >= 0) show(Math.floor(cents/100));
+    } catch (error) {
+      // Keep the last successful amount on air during connection failures.
+      if (!controller.signal.aborted) console.warn(error);
+    } finally {
+      clearTimeout(timeout);
+      if (totalsController === controller) totalsController = null;
+    }
+  }
+  refresh();
+  totalsTimer = setInterval(refresh, 5000);
 }
