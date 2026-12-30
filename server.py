@@ -64,11 +64,15 @@ def cents(value, minimum=0):
 def read_settings(c):
     row = c.execute('SELECT config, revision FROM app_settings WHERE id=1').fetchone()
     config = json.loads(row['config'])
-    return {**config, 'accounts': {kind: {**value, **config.get('accounts', {}).get(kind, {})} for kind, value in DEFAULT_ACCOUNTS.items()}, 'hero': {**DEFAULT_HERO, **config.get('hero', {})}, 'revision': row['revision']}
+    return {**config, 'sold_out_sizes':config.get('sold_out_sizes',[]), 'accounts': {kind: {**value, **config.get('accounts', {}).get(kind, {})} for kind, value in DEFAULT_ACCOUNTS.items()}, 'hero': {**DEFAULT_HERO, **config.get('hero', {})}, 'revision': row['revision']}
 
 def validate_settings(d):
     result = {key: cents(d.get(key), 0 if key == 'shipping' else 1) / 100
               for key in ('shirt', 'table', 'shipping')}
+    stock=d.get('sold_out_sizes',[])
+    if not isinstance(stock,list) or len(stock)>8 or any(not isinstance(sz,str) or sz not in ['XS','S','M','L','XL','2XL','3XL','4XL'] for sz in stock):
+        raise ValueError('สถานะไซส์เสื้อไม่ถูกต้อง')
+    result['sold_out_sizes']=list(dict.fromkeys(stock))
     event = d.get('event')
     if not isinstance(event, str) or not 1 <= len(event.strip()) <= 150:
         raise ValueError('กรุณาระบุวันจัดงาน')
@@ -810,6 +814,9 @@ class Handler(BaseHTTPRequestHandler):
                         pricing['table_unit_cents'] = cents(config['table'], 1)
                         expected_cents = len(table_nums) * pricing['table_unit_cents']
                     elif order_type == 'shirts':
+                        for sz, _ in parsed_lines:
+                            if sz in config.get('sold_out_sizes',[]):
+                                return self.send(409, {'error':'เสื้อไซส์ '+sz+' หมดแล้ว ไม่สามารถจองเพิ่มได้'})
                         pricing['shirt_unit_cents'] = cents(config['shirt'], 1)
                         pricing['shipping_cents'] = cents(config['shipping']) if delivery == 'post' else 0
                         expected_cents = sum(qty for _, qty in parsed_lines) * pricing['shirt_unit_cents'] + pricing['shipping_cents']

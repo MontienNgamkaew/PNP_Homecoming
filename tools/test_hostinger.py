@@ -505,4 +505,40 @@ class Hostinger(unittest.TestCase):
   self.assertEqual(self.post('/api/admin/password',{'current_password':'test-admin-long-password-1234','new_password':'owner-changed-123'})[0],200);self.assertEqual(self.request('/api/admin/me',cookie=root_cookie)[0],401);self.assertEqual(login('admin','test-admin-long-password-1234')[0],401)
   code,_,fresh=login('admin','owner-changed-123');self.assertEqual(code,200)
   self.assertEqual(as_user('password',{'current_password':'owner-changed-123','new_password':'test-admin-long-password-1234'},fresh)[0],200)
+ def test_28_shirt_size_availability(self):
+  original=self.request('/api/settings')[1]
+  def stock(sizes):
+   return self.post('/api/admin/shirt-availability',{'sold_out_sizes':sizes,'revision':self.request('/api/settings')[1]['revision']})
+  def shirt(size='M',qty=1):return self.payload(type='shirts',lines=[{'size':size,'qty':qty}],amount=str(299*qty),delivery='pickup')
+  self.assertEqual(stock([])[0],200)
+  code,old,_=self.request('/api/orders',shirt());self.assertEqual(code,201,old)
+  try:
+   self.assertEqual(self.request('/api/admin/shirt-availability',{'sold_out_sizes':['M']})[0],401)
+   self.assertEqual(stock(['XX'])[0],400)
+   code,closed,_=stock(['M','L']);self.assertEqual(code,200,closed)
+   self.assertEqual(closed['sold_out_sizes'],['M','L']);self.assertEqual(closed['shirt'],original['shirt']);self.assertEqual(closed['accounts'],original['accounts'])
+   self.assertEqual(self.post('/api/admin/shirt-availability',{'sold_out_sizes':[],'revision':closed['revision']-1})[0],409)
+   self.assertEqual(self.request('/api/orders',shirt())[0],409)
+   self.assertEqual(self.request('/api/orders',{**shirt(), 'lines':[{'size':'M','qty':1},{'size':'S','qty':1}], 'amount':'598'})[0],409)
+   cash={**shirt(),'request_id':uuid.uuid4().hex,'collector':'ผู้ทดสอบ','received_date':'2026-11-16'}
+   self.assertEqual(self.post('/api/admin/cash-receipt',cash)[0],409)
+   self.assertEqual(self.request('/api/orders',shirt('S'))[0],201)
+   edit={**shirt(),'ref':old['ref'],'reason':'แก้ชื่อผู้จอง','name':'แก้ไข ผู้จอง'}
+   self.assertEqual(self.post('/api/admin/order-edit',edit)[0],200)
+   self.assertEqual(self.post('/api/admin/order-edit',{**edit,'lines':[{'size':'M','qty':2}],'amount':'598'})[0],409)
+   self.assertEqual(self.post('/api/admin/order-status',{'ref':old['ref'],'status':'confirmed'})[0],200)
+   self.assertEqual(self.post('/api/admin/order-status',{'ref':old['ref'],'status':'rejected'})[0],200)
+   self.assertEqual(self.post('/api/admin/order-status',{'ref':old['ref'],'status':'pending'})[0],409)
+   config=self.request('/api/settings')[1];config.pop('sold_out_sizes');self.assertEqual(self.post('/api/admin/settings',config)[0],200)
+   self.assertEqual(self.request('/api/settings')[1]['sold_out_sizes'],['M','L'])
+   code,user,_=self.post('/api/admin/users-create',{'username':'stock.helper','display_name':'ผู้ดูแลเสื้อ','password':'shirt-helper-1234','role':'admin'});self.assertEqual(code,201,user)
+   code,_,headers=self.request('/api/admin/login',{'username':'stock.helper','password':'shirt-helper-1234'});self.assertEqual(code,200);helper=headers['Set-Cookie'].split(';')[0]
+   config=self.request('/api/settings')[1]
+   self.assertEqual(self.request('/api/admin/shirt-availability',{'sold_out_sizes':[],'revision':config['revision']},helper)[0],200)
+   self.assertEqual(self.request('/api/admin/settings',config,helper)[0],403)
+   self.assertEqual(self.request('/api/orders',shirt())[0],201)
+   self.assertEqual(stock(['XS','S','M','L','XL','2XL','3XL','4XL'])[0],200)
+   self.assertEqual(self.request('/api/orders',shirt('4XL'))[0],409)
+   history=self.request('/api/admin/activity',cookie=self.cookie)[1]['items'];self.assertTrue(any(x['action']=='shirt_availability_updated' and x['actor_name']=='ผู้ดูแลเสื้อ' for x in history))
+  finally:stock(original.get('sold_out_sizes',[]))
 if __name__=='__main__':unittest.main(verbosity=2)

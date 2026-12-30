@@ -162,7 +162,7 @@ function shirts() {
   <div class="layout">
     <section class="card ui-card">
       <img class="photo" src="${esc(settings.shirt_image || 'assets/shirt.png')}" alt="แบบเสื้อที่ระลึกงานคืนสู่เหย้า">
-      <div class="sizes">${sizes.map((s, i) => `<span>${s} · ${36 + i * 2}”</span>`).join('')}</div>
+      <div class="sizes">${sizes.map((s, i) => `<span class="${shirtSizeClosed(s)?'shirt-size-closed':''}">${s} · ${36 + i * 2}”${shirtSizeClosed(s)?' · หมด':''}</span>`).join('')}</div>
       <p class="muted">ขนาดรอบอก (นิ้ว) · คลาดเคลื่อน ±0.5 นิ้ว</p>
     </section>
     <section class="card ui-card">
@@ -171,7 +171,7 @@ function shirts() {
       <form id="shirt-form">
         <label>ไซซ์ / จำนวน</label>
         <div id="size-lines"></div>
-        <button type="button" class="btn ui-btn ui-btn-outline ui-btn-primary light" onclick="addLine()">＋ เพิ่มไซซ์</button>
+        <button type="button" class="btn ui-btn ui-btn-outline ui-btn-primary light" id="shirt-add-line" onclick="addLine()">＋ เพิ่มไซซ์</button>
         ${person()}
         <label>วิธีรับเสื้อ
           <select class="ui-select ui-select-bordered" id="delivery" name="delivery">
@@ -184,7 +184,7 @@ function shirts() {
           <label>ที่อยู่จัดส่ง<textarea class="ui-textarea ui-textarea-bordered" name="address" rows="3" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด"></textarea></label>
           <label>รหัสไปรษณีย์<input class="ui-input ui-input-bordered" name="postcode" inputmode="numeric" pattern="[0-9]{5}" maxlength="5"></label>
         </div>
-        <div id="shirt-total" class="total"></div>
+        <div id="shirt-total" class="total"></div><p id="shirt-stock-notice" class="notice" role="status" hidden></p>
         <button type="submit" class="btn ui-btn ui-btn-primary full">ถัดไป · แจ้งชำระเงิน →</button>
       </form>
     </section>
@@ -196,9 +196,11 @@ function shirts() {
     $('#address').querySelectorAll('input,textarea').forEach(i => i.required = post);
     shirtTotal();
   };
-  $('#shirt-form').onsubmit = e => {
+  $('#shirt-form').onsubmit = async e => {
     e.preventDefault();
-    const form = e.target;
+    const form = e.target;form.querySelector('[type=submit]').disabled=true;
+    try{await loadSettings();if(!form.isConnected)return;if(closedShirtSelections().length||sizes.every(shirtSizeClosed)){renderLines();return;}}catch(error){if(form.isConnected){alert(error.message);shirtTotal();}return;}
+    shirtTotal();
     const amount = shirtAmount();
     modal(`
       <h2>แจ้งชำระค่าเสื้อ</h2>
@@ -227,8 +229,8 @@ function shirts() {
 function renderLines() {
   $('#size-lines').innerHTML = lines.map((l, i) => `
     <div class="size-row">
-      <select class="ui-select ui-select-bordered" aria-label="ไซซ์เสื้อ ${i + 1}" onchange="lines[${i}].size=this.value">
-        ${sizes.map(s => `<option ${s === l.size ? 'selected' : ''}>${s}</option>`).join('')}
+      <select class="ui-select ui-select-bordered" aria-label="ไซซ์เสื้อ ${i + 1}" onchange="lines[${i}].size=this.value;shirtTotal()">
+        ${sizes.map(s => `<option value="${s}" ${s === l.size ? 'selected' : ''} ${shirtSizeClosed(s)?'disabled':''}>${s}${shirtSizeClosed(s)?' · หมด':''}</option>`).join('')}
       </select>
       <input class="ui-input ui-input-bordered" aria-label="จำนวนเสื้อ ${i + 1}" type="number" min="1" max="100" value="${l.qty}" required oninput="lines[${i}].qty=Math.max(1,Math.min(100,Number(this.value)||1));this.value=lines[${i}].qty;shirtTotal()">
       <button type="button" class="remove" aria-label="ลบไซซ์" onclick="removeLine(${i})" ${lines.length === 1 ? 'disabled' : ''}>×</button>
@@ -237,12 +239,13 @@ function renderLines() {
   shirtTotal();
 }
 
-function addLine() { lines.push({ size: 'M', qty: 1 }); renderLines(); }
+function addLine() { const first=sizes.find(s=>!shirtSizeClosed(s));if(!first)return;lines.push({ size: shirtSizeClosed('M')?first:'M', qty: 1 }); renderLines(); }
 function removeLine(i) { lines.splice(i, 1); renderLines(); }
 function shirtAmount() {
   return lines.reduce((s, l) => s + l.qty * settings.shirt, 0) + ($('#delivery')?.value === 'post' ? settings.shipping : 0);
 }
 function shirtTotal() {
+  updateShirtStockControls();
   $('#shirt-total').innerHTML = `<span>รวม ${lines.reduce((s, l) => s + l.qty, 0)} ตัว${$('#delivery')?.value === 'post' ? ' + ค่าส่ง' : ''}</span><span>฿${money(shirtAmount())}</span>`;
 }
 
@@ -435,7 +438,7 @@ async function admin() {
   if (tab === 'overview') { adminCategory=''; adminPaymentStatus=''; adminSearch=''; adminPage=1; }
   app.innerHTML = head('ภาพรวมผู้ดูแล', 'ระบบจัดการรายการจองและตรวจสอบสลิปจริง') + `
     <div class="tabs">
-      ${[['overview', 'ภาพรวม'], ['cash', 'บันทึกรับเงินสด'], ['reports', 'รายงาน / CSV'], ['tax', 'การลดหย่อนภาษี'], ['orders', 'รายการทั้งหมด (' + adminOrders.length + ')'], ['blessings', 'คำอวยพร (' + adminBlessings.length + ')'], ['posters', 'โปสเตอร์'], ['hero', 'ข้อความแบนเนอร์'], ['settings', 'ตั้งค่าเว็บไซต์'], ...(settings.backend==='php'?[['users','ผู้ใช้งานผู้ดูแล'],['activity','ประวัติผู้ดำเนินการ']]:[])].map(([v, t]) => `
+      ${[['overview', 'ภาพรวม'], ['cash', 'บันทึกรับเงินสด'], ['reports', 'รายงาน / CSV'], ['tax', 'การลดหย่อนภาษี'], ...(settings.backend==='php'?[['shirt-stock','สถานะไซส์เสื้อ']]:[]), ['orders', 'รายการทั้งหมด (' + adminOrders.length + ')'], ['blessings', 'คำอวยพร (' + adminBlessings.length + ')'], ['posters', 'โปสเตอร์'], ['hero', 'ข้อความแบนเนอร์'], ['settings', 'ตั้งค่าเว็บไซต์'], ...(settings.backend==='php'?[['users','ผู้ใช้งานผู้ดูแล'],['activity','ประวัติผู้ดำเนินการ']]:[])].map(([v, t]) => `
         <button class="ui-btn ui-btn-sm ${tab === v ? 'ui-btn-primary' : 'ui-btn-ghost'}" data-admin-tab="${v}" onclick="tab='${v}';admin()">${t}</button>
       `).join('')}
     </div>
@@ -523,6 +526,7 @@ async function admin() {
   body.insertAdjacentHTML('beforebegin', '<button class="ui-btn ui-btn-sm ui-btn-ghost" id="admin-logout">ออกจากระบบ</button>');
   $('#admin-logout').onclick = async () => { closeModal(); const r = await fetch('/api/admin/logout', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); if(r.ok){adminIdentity=null;adminOrders=[];adminSummary=null;adminPage=1;admin();} else alert('ออกจากระบบไม่สำเร็จ'); };
 
+  if(tab==='shirt-stock'){renderShirtStockAdmin(body);return;}
   if(tab==='users'){renderAdminUsers(body);return;}
   if(tab==='activity'){renderAdminActivity(body);return;}
   if (tab === 'blessings') {

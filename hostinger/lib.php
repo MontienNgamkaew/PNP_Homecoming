@@ -47,7 +47,7 @@ function cents(mixed $v,int $min=0): int {
 }
 function default_hero(): array {return ['eyebrow'=>'HOMECOMING / ครั้งที่ 2','line1'=>'คิดถึงกัน','line2'=>'กลับมา','accent'=>'พบกัน.','description'=>"คืนสู่เหย้าศิษย์เก่า การอาชีพพนมไพร\nฉลอง 30 ปีแห่งความผูกพัน",'desktopTitle'=>34,'mobileTitle'=>27,'desktopLabel'=>14,'mobileLabel'=>12,'desktopDescription'=>14,'mobileDescription'=>14];}
 function default_accounts(): array {$a=['bank'=>'ธนาคารออมสิน','name'=>'ระดมทุนทรัพยากร วก.พนมไพร','number'=>'020441298401'];return ['donate'=>$a,'fund'=>$a,'tables'=>$a,'shirts'=>$a];}
-function default_settings(): array {return ['shirt'=>299,'table'=>2500,'shipping'=>50,'event'=>'2 มกราคม 2570','qr'=>(object)[],'hero'=>default_hero(),'accounts'=>default_accounts(),'payment_live'=>false];}
+function default_settings(): array {return ['shirt'=>299,'sold_out_sizes'=>[],'table'=>2500,'shipping'=>50,'event'=>'2 มกราคม 2570','qr'=>(object)[],'hero'=>default_hero(),'accounts'=>default_accounts(),'payment_live'=>false];}
 function settings(bool $lock=false): array {
     $r=query('SELECT config,revision FROM app_settings WHERE id=1'.($lock?' FOR UPDATE':''))->fetch();
     $c=json_decode($r['config'],true,512,JSON_THROW_ON_ERROR);$c=array_replace(default_settings(),$c);
@@ -62,8 +62,17 @@ function image_file(mixed $encoded,int $max,bool $pdf=false): array {
     if(!$image||!in_array($image['mime'],['image/png','image/jpeg','image/webp'],true)||$image[0]*$image[1]>40000000)fail(400,'รองรับภาพ PNG, JPG, WebP ที่ถูกต้องเท่านั้น');
     return [$raw,$image['mime']];
 }
+function validated_shirt_sold_out(mixed $value): array {
+ if(!is_array($value)||!array_is_list($value)||count($value)>8)fail(400,'สถานะไซส์เสื้อไม่ถูกต้อง');
+ $sizes=['XS','S','M','L','XL','2XL','3XL','4XL'];foreach($value as $size)if(!is_string($size)||!in_array($size,$sizes,true))fail(400,'ไซส์เสื้อไม่ถูกต้อง');return array_values(array_intersect($sizes,$value));
+}
+function assert_shirt_available(array $items,array $config,array $existing=[]): void {
+ $wanted=quantities($items);$held=quantities($existing);$blocked=[];foreach($config['sold_out_sizes']??[] as $size)if(($wanted[$size]??0)>($held[$size]??0))$blocked[]=$size;
+ if($blocked)fail(409,'เสื้อไซส์ '.implode(', ',$blocked).' หมดแล้ว ไม่สามารถจองเพิ่มได้');
+}
 function validated_settings(array $d): array {
     $r=[];foreach(['shirt','table','shipping'] as $k)$r[$k]=cents($d[$k]??null,$k==='shipping'?0:1)/100;
+    $r['sold_out_sizes']=validated_shirt_sold_out($d['sold_out_sizes']??settings()['sold_out_sizes']);
     $r['event']=text($d['event']??null,1,150,'วันที่จัดงาน');
     $shirt=$d['shirt_image']??'';if($shirt!==''){if(!is_string($shirt)||!preg_match('~^data:(image/(?:png|jpeg|webp));base64,(.+)$~sD',$shirt,$m))fail(400,'ภาพเสื้อไม่ถูกต้อง');[$raw,$mime]=image_file($m[2],1024*1024);if($mime!==$m[1])fail(400,'ภาพเสื้อไม่ถูกต้อง');}$r['shirt_image']=$shirt;
     $r['qr']=[];$qr=$d['qr']??[];if(!is_array($qr)||array_diff(array_keys($qr),['donate','fund','tables','shirts']))fail(400,'ประเภท QR ไม่ถูกต้อง');
@@ -91,7 +100,7 @@ function transaction(callable $fn): mixed {
     if(db()->inTransaction())return $fn();
     db()->beginTransaction();try{$r=$fn();db()->commit();return $r;}catch(Throwable $e){if(db()->inTransaction())db()->rollBack();throw $e;}
 }
-function normalize_order(array $d,array $c,bool $cash=false): array {
+function normalize_order(array $d,array $c,bool $cash=false,array $existingItems=[]): array {
     $map=['tables'=>'tables','โต๊ะจีน'=>'tables','shirts'=>'shirts','เสื้อที่ระลึก'=>'shirts','donate'=>'donate','ทอดผ้าป่า'=>'donate','fund'=>'fund','กองทุนช่างกล'=>'fund'];
     $type=$map[$d['type']??'']??null;if(!$type)fail(400,'ประเภทรายการไม่ถูกต้อง');
     $r=['type'=>$type,'name'=>text($d['name']??null,2,150,'ชื่อ–นามสกุล'),'phone'=>text($d['phone']??'',($cash&&in_array($type,['donate','fund'],true))?0:9,20,'เบอร์โทร'),'delivery_method'=>null,'recipient_name'=>null,'shipping_address'=>null,'postcode'=>null,'tables_list'=>'','category'=>$type==='fund'?'กองทุนช่างกลโรงงาน':($type==='donate'?'ร่วมทำบุญทอดผ้าป่า':null)];
@@ -103,6 +112,7 @@ function normalize_order(array $d,array $c,bool $cash=false): array {
     }elseif($type==='shirts'){
         if(!isset($d['lines'])||!is_array($d['lines'])||!count($d['lines'])||count($d['lines'])>100)fail(400,'กรุณาเลือกเสื้อ');
         foreach($d['lines'] as $it){if(!is_array($it))fail(400,'รายการเสื้อไม่ถูกต้อง');$size=$it['size']??'';$qty=$it['qty']??0;if(!in_array($size,['XS','S','M','L','XL','2XL','3XL','4XL'],true)||!is_int($qty)||$qty<1||$qty>100)fail(400,'ไซซ์หรือจำนวนเสื้อไม่ถูกต้อง');$items[]=['size'=>$size,'qty'=>$qty];}
+        assert_shirt_available($items,$c,$existingItems);
         $delivery=$d['delivery']??'pickup';if(!in_array($delivery,['pickup','post'],true))fail(400,'วิธีรับเสื้อไม่ถูกต้อง');$r['delivery_method']=$delivery;
         if($delivery==='post'){$r['recipient_name']=text($d['recipient']??null,1,150,'ชื่อผู้รับ');$r['shipping_address']=text($d['address']??null,5,1000,'ที่อยู่');$r['postcode']=text($d['postcode']??null,5,5,'รหัสไปรษณีย์');if(!ctype_digit($r['postcode']))fail(400,'รหัสไปรษณีย์ไม่ถูกต้อง');}
         $price['shirt_unit_cents']=cents($c['shirt'],1);$price['shipping_cents']=$delivery==='post'?cents($c['shipping']):0;$amount=array_sum(array_column($items,'qty'))*$price['shirt_unit_cents']+$price['shipping_cents'];

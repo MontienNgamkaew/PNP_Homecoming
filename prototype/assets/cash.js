@@ -16,7 +16,7 @@ function renderCashAdmin(body, preset=null) {
       <label>ชื่อผู้บริจาค / ผู้จอง<input name="name" class="ui-input ui-input-bordered" maxlength="150" minlength="2" placeholder="ระบุชื่อ หรือ ไม่ประสงค์ออกนาม"></label>
       <label>เบอร์โทร <small id="cash-phone-help">ไม่บังคับสำหรับผ้าป่าและกองทุน</small><input name="phone" class="ui-input ui-input-bordered" type="tel" pattern="[0-9+ ()-]{9,20}" maxlength="20"></label>
       <label id="cash-tables" hidden>รหัสโต๊ะ เช่น A1,A2<input name="tables" class="ui-input ui-input-bordered" placeholder="A1,A2"></label>
-      <div id="cash-shirts" hidden><p>จำนวนเสื้อแยกไซซ์</p><div class="order-size-grid">${sizes.map(s=>`<label>${s}<input class="ui-input ui-input-bordered" name="size_${s}" type="number" min="0" max="100" step="1" value="0"></label>`).join('')}</div>
+      <div id="cash-shirts" hidden><p>จำนวนเสื้อแยกไซซ์</p><div class="order-size-grid">${sizes.map(s=>`<label>${s}${shirtSizeClosed(s)?' · หมด':''}<input class="ui-input ui-input-bordered" name="size_${s}" type="number" min="0" max="100" step="1" value="0"></label>`).join('')}</div>
       <label>วิธีรับเสื้อ<select name="delivery" class="ui-select ui-select-bordered"><option value="pickup">รับที่วิทยาลัย</option><option value="post">ไปรษณีย์</option></select></label>
       <div id="cash-shipping" hidden><label>ชื่อผู้รับ<input name="recipient" class="ui-input ui-input-bordered" maxlength="150"></label><label>ที่อยู่<textarea name="address" class="ui-textarea ui-textarea-bordered" maxlength="1000"></textarea></label><label>รหัสไปรษณีย์<input name="postcode" class="ui-input ui-input-bordered" pattern="[0-9]{5}" maxlength="5"></label></div></div>
     </div>
@@ -60,6 +60,7 @@ function renderCashAdmin(body, preset=null) {
     f.name.required=!existing;f.phone.required=!existing&&booking;f.tables.required=!existing&&kind==='tables';
     $('#cash-tables').hidden=kind!=='tables';$('#cash-shirts').hidden=kind!=='shirts';$('#cash-shipping').hidden=!post;
     for(const k of ['recipient','address','postcode'])f[k].required=!existing&&post;
+    if(!existing&&kind==='shirts')for(const size of sizes){f['size_'+size].disabled=shirtSizeClosed(size);if(shirtSizeClosed(size))f['size_'+size].value='0';}
     f.amount.readOnly=existing||booking;
     if(!existing&&kind==='tables')f.amount.value=(new Set(parts().tables).size*settings.table).toFixed(2);
     if(!existing&&kind==='shirts')f.amount.value=(parts().lines.reduce((sum,it)=>sum+it.qty,0)*settings.shirt+(post?settings.shipping:0)).toFixed(2);

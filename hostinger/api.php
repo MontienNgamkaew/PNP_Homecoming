@@ -61,6 +61,9 @@ try {
  if($path==='/api/admin/users-update')reply(200,admin_users_update($d));
  if($path==='/api/admin/users-password')reply(200,admin_reset_password($d));
  if($path==='/api/admin/password')reply(200,admin_change_password($d));
+ if($path==='/api/admin/shirt-availability'){
+    $stock=validated_shirt_sold_out($d['sold_out_sizes']??null);$old=settings(true);if(($d['revision']??null)!==$old['revision'])fail(409,'มีการปรับข้อมูลแล้ว กรุณาโหลดสถานะล่าสุดก่อนบันทึก');$new=$old;$new['sold_out_sizes']=$stock;unset($new['revision'],$new['backend']);query('INSERT INTO settings_audit(old_config,new_config,at) VALUES (?,?,?)',[js($old),js($new),time()]);query('UPDATE app_settings SET config=?,revision=revision+1 WHERE id=1',[js($new)]);reply(200,settings());
+ }
  if($path==='/api/admin/settings'){
     require_superadmin();
     $new=validated_settings($d);$saved=transaction(function()use($new,$d){$old=settings(true);if(($d['revision']??null)!==$old['revision'])fail(409,'มีผู้ดูแลแก้การตั้งค่าแล้ว กรุณาโหลดหน้าใหม่ก่อนบันทึก');query('INSERT INTO settings_audit(old_config,new_config,at) VALUES (?,?,?)',[js($old),js($new),time()]);query('UPDATE app_settings SET config=?,revision=revision+1 WHERE id=1',[js($new)]);return settings();});reply(200,$saved);
@@ -156,6 +159,7 @@ try {
     $ref=text($d['ref']??null,1,40,'เลขอ้างอิง');$status=$d['status']??'';if(!in_array($status,['pending','confirmed','rejected'],true))fail(400,'สถานะไม่ถูกต้อง');
     transaction(function()use($ref,$status){settings(true);$r=query('SELECT * FROM orders WHERE ref=? FOR UPDATE',[$ref])->fetch();if(!$r)fail(404,'ไม่พบรายการ');
        if(query('SELECT ref FROM ticket_redemptions WHERE ref=?',[$ref])->fetch()&&$status!=='confirmed')fail(409,'ตั๋วใช้แล้ว ไม่สามารถเปลี่ยนสถานะได้');
+       if($r['type']==='shirts'&&$r['status']==='rejected'&&$status!=='rejected')assert_shirt_available(order_items($ref),settings());
        if($r['type']==='tables'){if($status==='rejected')query('DELETE FROM table_bookings WHERE order_ref=?',[$ref]);else claim_tables($ref,array_map('intval',explode(',',$r['tables_list'])),$status);}
        query('UPDATE orders SET status=? WHERE ref=?',[$status,$ref]);query('INSERT INTO order_audit(ref,old,new,at) VALUES (?,?,?,?)',[$ref,$r['status'],$status,time()]);});reply(200,['ok'=>true]);
  }
@@ -166,7 +170,7 @@ try {
        // Keep original pricing for corrections; explicit repricing uses current settings.
        $snap=json_decode($old['pricing_snapshot'],true)?:[];$pricing=$c;
        if(empty($d['reprice'])){if(isset($snap['table_unit_cents']))$pricing['table']=$snap['table_unit_cents']/100;if(isset($snap['shirt_unit_cents']))$pricing['shirt']=$snap['shirt_unit_cents']/100;if(isset($snap['shipping_cents'])&&$old['delivery_method']==='post')$pricing['shipping']=$snap['shipping_cents']/100;}
-       [$r,$tables,$items]=normalize_order(array_replace($d,['type'=>$old['type']]),$pricing,payment_receipt($old)!==null);
+       [$r,$tables,$items]=normalize_order(array_replace($d,['type'=>$old['type']]),$pricing,payment_receipt($old)!==null,$old['type']==='shirts'?order_items($ref):[]);
        if(empty($d['reprice'])&&in_array($old['type'],['tables','shirts'],true)&&!isset($snap[$old['type']==='tables'?'table_unit_cents':'shirt_unit_cents'])){
           $same=$old['type']==='tables'?$r['tables_list']===$old['tables_list']:($r['delivery_method']===$old['delivery_method']&&quantities(order_items($ref))===quantities($items));
           if(!$same)fail(409,'รายการเก่าไม่มีราคาต่อหน่วย กรุณาเลือกใช้ราคาปัจจุบันก่อนแก้จำนวนหรือวิธีรับ');
